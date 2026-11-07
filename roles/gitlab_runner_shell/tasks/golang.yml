@@ -1,0 +1,73 @@
+---
+- name: Determine Go architecture
+  ansible.builtin.set_fact:
+    go_arch: "{{ golang_arch_map[ansible_facts['architecture']] | default('amd64') }}"
+
+- name: Check current Go version
+  ansible.builtin.command:
+    argv:
+      - "{{ golang_install_dir }}/bin/go"
+      - version
+  register: current_go_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Download Go binary archive
+  ansible.builtin.get_url:
+    url: "https://go.dev/dl/go{{ golang_version }}.linux-{{ go_arch }}.tar.gz"
+    dest: "/tmp/go{{ golang_version }}.linux-{{ go_arch }}.tar.gz"
+    checksum: "{{ golang_checksums[go_arch] | default(omit) }}"
+    mode: "0644"
+  when: current_go_version.rc != 0 or ('go' ~ golang_version) not in current_go_version.stdout
+
+- name: Remove existing Go installation directory
+  ansible.builtin.file:
+    path: "{{ golang_install_dir }}"
+    state: absent
+  when: current_go_version.rc != 0 or ('go' ~ golang_version) not in current_go_version.stdout
+
+- name: Extract Go binary archive
+  ansible.builtin.unarchive:
+    src: "/tmp/go{{ golang_version }}.linux-{{ go_arch }}.tar.gz"
+    dest: /usr/local
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: current_go_version.rc != 0 or ('go' ~ golang_version) not in current_go_version.stdout
+
+- name: Clean up Go binary archive
+  ansible.builtin.file:
+    path: "/tmp/go{{ golang_version }}.linux-{{ go_arch }}.tar.gz"
+    state: absent
+  when: current_go_version.rc != 0 or ('go' ~ golang_version) not in current_go_version.stdout
+- name: Symlink Go binaries to /usr/local/bin
+  ansible.builtin.file:
+    src: "{{ golang_install_dir }}/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+    force: true
+  loop:
+    - go
+    - gofmt
+
+- name: Configure Go environment in /etc/profile.d
+  ansible.builtin.copy:
+    dest: /etc/profile.d/golang.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible
+      export GOROOT="{{ golang_install_dir }}"
+      export GOPATH="$HOME/go"
+      export PATH="$PATH:$GOROOT/bin:$GOPATH/bin"
+
+- name: Verify Go installation
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/go
+      - version
+  register: verified_go_version
+  changed_when: false

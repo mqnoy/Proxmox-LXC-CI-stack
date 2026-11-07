@@ -12,5 +12,6 @@ Write each requirement as one row under its section, in this format. The fence k
 ```
 
 ## G · Goals: what the client asked for
+- G1 [draft, must] Provision Go, Node.js, and Playwright Chromium toolchains for GitLab runner shell executor | gate: review
 
 ## K · Constraints

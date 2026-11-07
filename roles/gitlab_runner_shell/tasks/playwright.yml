@@ -1,0 +1,168 @@
+---
+- name: Install Chromium OS system dependencies
+  ansible.builtin.apt:
+    name: "{{ playwright_dependencies }}"
+    state: present
+    update_cache: false
+
+- name: Configure Playwright environment in /etc/profile.d/playwright.sh
+  ansible.builtin.copy:
+    dest: /etc/profile.d/playwright.sh
+    mode: "0644"
+    content: |
+      export PLAYWRIGHT_BROWSERS_PATH="{{ playwright_browsers_path }}"
+
+- name: Ensure PLAYWRIGHT_BROWSERS_PATH is defined in runner shell profiles
+  ansible.builtin.lineinfile:
+    path: "{{ gitlab_runner_user_home }}/{{ item }}"
+    line: 'export PLAYWRIGHT_BROWSERS_PATH="{{ playwright_browsers_path }}"'
+    state: present
+    create: true
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0644"
+  loop:
+    - .bashrc
+    - .profile
+
+- name: Ensure NODE_PATH is configured in runner shell profiles
+  ansible.builtin.lineinfile:
+    path: "{{ gitlab_runner_user_home }}/{{ item }}"
+    line: 'export NODE_PATH="$(npm root -g 2>/dev/null):$NODE_PATH"'
+    state: present
+    create: true
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0644"
+  loop:
+    - .bashrc
+    - .profile
+
+- name: Ensure Playwright browser cache directory exists
+  ansible.builtin.file:
+    path: "{{ playwright_browsers_path }}"
+    state: directory
+    owner: "{{ gitlab_runner_user }}"
+- name: Determine global node_modules directory
+  ansible.builtin.command:
+    cmd: "npm root -g"
+  register: npm_global_root
+  changed_when: false
+  environment:
+    PATH: "/usr/local/bin:{{ ansible_facts['env']['PATH'] }}"
+
+- name: Check if @playwright/test is installed globally
+  ansible.builtin.command:
+    cmd: "npm list -g --depth=0 @playwright/test"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: playwright_npm_check
+  changed_when: false
+  failed_when: false
+  environment:
+    PATH: "/usr/local/bin:{{ ansible_facts['env']['PATH'] }}"
+- name: Install @playwright/test globally
+  ansible.builtin.command:
+    cmd: "npm install -g @playwright/test@{{ playwright_version }}"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  when: >
+    playwright_npm_check.rc != 0 or
+    ('@playwright/test@' ~ playwright_version) not in playwright_npm_check.stdout
+  environment:
+    PATH: "/usr/local/bin:{{ ansible_facts['env']['PATH'] }}"
+
+- name: Determine Node bin directory
+  ansible.builtin.shell:
+    cmd: "dirname $(readlink -f /usr/local/bin/node)"
+  register: node_bin_dir
+  changed_when: false
+
+- name: Symlink Playwright binary to /usr/local/bin
+  ansible.builtin.file:
+    src: "{{ node_bin_dir.stdout }}/playwright"
+    dest: /usr/local/bin/playwright
+    state: link
+    force: true
+
+- name: Check if Chromium 156.0.8078.4 is installed
+  ansible.builtin.stat:
+    path: "{{ playwright_browsers_path }}/chromium-1248/INSTALLATION_COMPLETE"
+  register: playwright_chromium_check
+
+- name: Check if Chromium Headless Shell 156.0.8078.4 is installed
+  ansible.builtin.stat:
+    path: "{{ playwright_browsers_path }}/chromium_headless_shell-1248/INSTALLATION_COMPLETE"
+  register: playwright_headless_shell_check
+
+- name: Download and install Chromium browser binaries via Playwright
+  ansible.builtin.command:
+    cmd: "playwright install chromium"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  when: >
+    not playwright_chromium_check.stat.exists or
+    not playwright_headless_shell_check.stat.exists
+  environment:
+    PLAYWRIGHT_BROWSERS_PATH: "{{ playwright_browsers_path }}"
+    PATH: "/usr/local/bin:{{ ansible_facts['env']['PATH'] }}"
+
+- name: Create Chromium verification script using @playwright/test
+  ansible.builtin.copy:
+    dest: "{{ gitlab_runner_user_home }}/verify-chromium.cjs"
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0755"
+    content: |
+      const { chromium } = require('@playwright/test');
+
+      (async () => {
+        console.log('Testing Chromium launch with @playwright/test...');
+        const browser = await chromium.launch({
+          headless: true,
+          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+        });
+
+        const version = browser.version();
+        console.log(`Chromium detected version: ${version}`);
+
+        const expectedVersion = '{{ playwright_chromium_version }}';
+        if (version !== expectedVersion) {
+          console.error(`Version mismatch! Expected ${expectedVersion}, got ${version}`);
+          await browser.close();
+          process.exit(1);
+        }
+
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await page.setContent('<html><body><h1>Playwright Chromium OK</h1></body></html>');
+
+        const heading = await page.locator('h1').textContent();
+        if (heading !== 'Playwright Chromium OK') {
+          console.error(`Content verification failed! Received: ${heading}`);
+          await context.close();
+          await browser.close();
+          process.exit(1);
+        }
+
+        console.log(`Verified page content: ${heading}`);
+        await context.close();
+        await browser.close();
+        console.log('Chromium execution test passed successfully.');
+      })();
+
+- name: Execute Chromium verification test
+  ansible.builtin.command:
+    cmd: "node {{ gitlab_runner_user_home }}/verify-chromium.cjs"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: verify_chromium_result
+  changed_when: false
+  environment:
+    PLAYWRIGHT_BROWSERS_PATH: "{{ playwright_browsers_path }}"
+    NODE_PATH: "{{ npm_global_root.stdout }}"
+    PATH: "/usr/local/bin:{{ ansible_facts['env']['PATH'] }}"
+
+- name: Display verification results
+  ansible.builtin.debug:
+    var: verify_chromium_result.stdout_lines

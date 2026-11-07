@@ -1,0 +1,173 @@
+---
+- name: Ensure gitlab-runner home directory exists with correct permissions
+  ansible.builtin.file:
+    path: "{{ gitlab_runner_user_home }}"
+    state: directory
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0755"
+
+- name: Configure non-interactive Bash logout for gitlab-runner
+  ansible.builtin.copy:
+    dest: "{{ gitlab_runner_user_home }}/.bash_logout"
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0644"
+    content: |
+      # Managed by Ansible.
+      # Do not run clear_console in GitLab Runner login shells.
+
+- name: Install or update NVM repository
+  ansible.builtin.git:
+    repo: https://github.com/nvm-sh/nvm.git
+    dest: "{{ nvm_dir }}"
+    version: "{{ nvm_version }}"
+    depth: 1
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+
+- name: Configure NVM and environment in .bashrc for gitlab-runner
+  ansible.builtin.blockinfile:
+    path: "{{ gitlab_runner_user_home }}/.bashrc"
+    insertbefore: BOF
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: NVM & CI ENV"
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0644"
+    create: true
+    block: |
+      export GOROOT="{{ golang_install_dir }}"
+      export GOPATH="$HOME/go"
+      export PATH="$PATH:$GOROOT/bin:$GOPATH/bin"
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
+
+- name: Configure NVM and environment in .profile for gitlab-runner
+  ansible.builtin.blockinfile:
+    path: "{{ gitlab_runner_user_home }}/.profile"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: NVM & CI ENV"
+    owner: "{{ gitlab_runner_user }}"
+    group: "{{ gitlab_runner_user }}"
+    mode: "0644"
+    create: true
+    block: |
+      export GOROOT="{{ golang_install_dir }}"
+      export GOPATH="$HOME/go"
+      export PATH="$PATH:$GOROOT/bin:$GOPATH/bin"
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
+
+- name: Configure system-wide NVM profile loader
+  ansible.builtin.copy:
+    dest: /etc/profile.d/nvm.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible
+      if [ -d "{{ nvm_dir }}" ]; then
+        export NVM_DIR="{{ nvm_dir }}"
+        [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      fi
+
+- name: Check installed Node versions in NVM
+  ansible.builtin.shell:
+    cmd: |
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      nvm ls "{{ nodejs_version }}"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: nvm_node_check
+  changed_when: false
+  failed_when: false
+  environment:
+    HOME: "{{ gitlab_runner_user_home }}"
+
+- name: Install Node.js v24 LTS via NVM
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      nvm install "{{ nodejs_version }}"
+      nvm alias default "{{ nodejs_version }}"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: nvm_node_install
+  changed_when: "'is already installed' not in nvm_node_install.stdout"
+  environment:
+    HOME: "{{ gitlab_runner_user_home }}"
+
+- name: Check pnpm installation
+  ansible.builtin.shell:
+    cmd: |
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      nvm use "{{ nodejs_version }}" >/dev/null 2>&1
+      command -v pnpm
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: pnpm_check
+  changed_when: false
+  failed_when: false
+  environment:
+    HOME: "{{ gitlab_runner_user_home }}"
+
+- name: Install pnpm globally under Node.js v24
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      nvm use "{{ nodejs_version }}"
+      npm install -g "pnpm@{{ pnpm_version }}"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  when: pnpm_check.rc != 0
+  environment:
+    HOME: "{{ gitlab_runner_user_home }}"
+
+- name: Locate Node.js binary directory in NVM
+  ansible.builtin.shell:
+    cmd: |
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      node_bin="$(nvm which "{{ nodejs_version }}")"
+      dirname "$node_bin"
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: nvm_node_bin_dir
+  changed_when: false
+  environment:
+    HOME: "{{ gitlab_runner_user_home }}"
+
+- name: Symlink Node.js, npm, npx, and pnpm to /usr/local/bin
+  ansible.builtin.file:
+    src: "{{ nvm_node_bin_dir.stdout }}/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+    force: true
+  loop:
+    - node
+    - npm
+    - npx
+    - pnpm
+
+- name: Verify Node.js and pnpm as gitlab-runner user
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      export NVM_DIR="{{ nvm_dir }}"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      node -v
+      npm -v
+      pnpm -v
+  become: true
+  become_user: "{{ gitlab_runner_user }}"
+  register: node_pnpm_verification
+  changed_when: false
+  environment:
+    HOME: "{{ gitlab_runner_user_home }}"

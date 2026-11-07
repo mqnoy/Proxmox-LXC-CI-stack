@@ -65,7 +65,11 @@ test-shell-runner:
     - id
     - uname -m
     - git --version
-    - echo "Shell Runner OK"
+    - go version
+    - node -v
+    - npm -v
+    - pnpm -v
+    - playwright --version
     - pg_isready -h 192.168.100.21 -p 5432 -t 5
 
 test-infrastructure-connectivity:

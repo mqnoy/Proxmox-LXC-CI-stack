@@ -351,13 +351,16 @@ Installs Valkey 9.1 via the official Percona repository, applies systemd unit ov
 
 ### gitlab_runner_shell
 
-Installs GitLab Runner from the official GitLab repository and registers a shell executor runner:
+Installs GitLab Runner from the official GitLab repository, provisions CI build toolchains, and registers a shell executor runner:
 
 - Configures official GitLab APT deb822 repository with GPG keyring verification.
-- Installs `gitlab-runner` along with CI integration packages (`postgresql-client`, `redis-tools`, `git`, `curl`).
+- Installs `gitlab-runner` along with CI integration packages (`postgresql-client`, `redis-tools`, `git`, `curl`, `build-essential`, `tar`, `xz-utils`).
+- Provisions Golang 1.26 release (`1.26.10`) with SHA256 checksum verification, system-wide profile scripts, and `/usr/local/bin` symlinks.
+- Provisions NVM (`v0.41.0`), Node.js v24 LTS (`v24.22.2`), and `pnpm` under `gitlab-runner` user with non-interactive shell integration (`.bashrc`, `.profile`) and system-wide symlinks.
+- Provisions `@playwright/test` (v1.64.1) and Chromium `156.0.8078.4` browser binaries with automated system dependency resolution and shared caching.
+- Sanitizes login shells (`.bash_logout`) to eliminate console clearing during job execution.
 - Validates the runner authentication token prefix (`glrt-...`) with secret masking (`no_log`).
 - Idempotently registers the runner with tags (`shell`, `ci`) and applies template-based runner concurrency settings.
-
 ### gitlab_build_runner
 
 Configures an isolated rootless container build environment without requiring a Docker daemon, Docker socket, or Docker-in-Docker:

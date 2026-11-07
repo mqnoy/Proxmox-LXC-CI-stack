@@ -104,3 +104,12 @@
     name: gitlab-runner
     enabled: true
     state: started
+
+- name: Include Golang installation tasks
+  ansible.builtin.include_tasks: golang.yml
+
+- name: Include Node.js, NVM, and pnpm installation tasks
+  ansible.builtin.include_tasks: nodejs.yml
+
+- name: Include Playwright and Chromium installation tasks
+  ansible.builtin.include_tasks: playwright.yml

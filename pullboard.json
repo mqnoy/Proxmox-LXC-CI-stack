@@ -1,5 +1,5 @@
 {
-  "gate": "",
+  "gate": "pullboard spec check",
   "spec": "SPEC.md",
   "practice": "DOCTRINE.md",
   "worktrees": "inside",
