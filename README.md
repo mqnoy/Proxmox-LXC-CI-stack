@@ -27,11 +27,12 @@ The project separates infrastructure provisioning from guest configuration and u
 
 ## 1. Architecture Overview
 
-The infrastructure consists of five Debian 12 LXC containers:
+The infrastructure consists of six Debian 12 LXC containers:
 
 | Container | Hostname | IP Address | Purpose |
 |---|---|---|---|
 | PostgreSQL CI | `postgres-ci` | `192.168.100.21` | CI database service |
+| PostgreSQL Staging | `postgres-staging` | `192.168.100.26` | Staging database service |
 | Valkey CI | `valkey-ci` | `192.168.100.22` | CI cache and in-memory data store |
 | GitLab Runner | `gitlab-runner-shell-01` | `192.168.100.23` | GitLab Runner using Shell executor |
 | Build Runner | `gitlab-runner-build-01` | `192.168.100.24` | Container image builds using rootless Buildah/Podman |
@@ -108,6 +109,7 @@ The infrastructure consists of five Debian 12 LXC containers:
 | Container | VMID | vCPU | RAM | Swap | Disk |
 |---|---:|---:|---:|---:|---:|
 | postgres-ci | 201 | 2 | 2048 MB | 512 MB | 16 GB |
+| postgres-staging | 206 | 2 | 2048 MB | 512 MB | 16 GB |
 | valkey-ci | 202 | 1 | 1024 MB | 512 MB | 8 GB |
 | gitlab-runner-shell-01 | 203 | 2 | 2048 MB | 512 MB | 16 GB |
 | gitlab-runner-build-01 | 204 | 2 | 4096 MB | 1024 MB | 32 GB |
@@ -179,7 +181,7 @@ The project and Ansible runtime Python interpreters are separate.
     │   └── tasks/
     │       └── main.yml
     │
-    ├── postgres_ci/
+    ├── postgres/
     │   ├── defaults/
     │   │   └── main.yml
     │   ├── tasks/
@@ -341,9 +343,9 @@ Responsibilities:
 - Configure SSH public keys.
 - Start containers.
 
-### postgres_ci
+### postgres
 
-Installs PostgreSQL 17 from the official PostgreSQL APT repository (PGDG), configures listener and `pg_hba.conf` network permissions with SCRAM-SHA-256 authentication, installs `python3-psycopg2`, and manages CI databases, users, and privileges.
+Installs PostgreSQL 17 from the official PostgreSQL APT repository (PGDG), configures listener and `pg_hba.conf` network permissions with SCRAM-SHA-256 authentication, installs `python3-psycopg2`, and manages databases, users, and privileges for both CI (`postgres_ci`) and staging (`postgres_staging`) environments.
 
 ### valkey_ci
 
@@ -394,7 +396,7 @@ Create it from the example:
 cp inventory.example.yml inventory.yml
 ```
 
-The inventory should contain the five container hosts and their corresponding groups (`postgres_ci`, `valkey_ci`, `gitlab_runner_shell`, `gitlab_build_runner`, `mailpit_ci`).
+The inventory should contain the container hosts and their corresponding groups (`postgres_ci`, `postgres_staging`, `valkey_ci`, `gitlab_runner_shell`, `gitlab_build_runner`, `mailpit_ci`).
 
 ### group_vars/proxmox.yml
 
