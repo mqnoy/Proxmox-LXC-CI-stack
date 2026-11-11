@@ -5,6 +5,8 @@ ansible_python_interpreter: /usr/bin/python3
 
 ci_postgres_host: postgres-ci
 ci_postgres_port: 5432
+staging_postgres_host: postgres-staging
+staging_postgres_port: 5432
 ci_valkey_host: valkey-ci
 ci_valkey_port: 6379
 

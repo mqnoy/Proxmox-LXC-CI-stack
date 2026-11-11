@@ -11,6 +11,11 @@
   roles:
     - postgres
 
+- name: Configure PostgreSQL staging service
+  hosts: postgres_staging
+  become: true
+  roles:
+    - postgres
 - name: Configure Valkey CI service
   hosts: valkey_ci
   become: true

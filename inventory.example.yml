@@ -25,3 +25,8 @@ all:
       hosts:
         mailpit-ci:
           ansible_host: 192.168.100.25
+
+    postgres_staging:
+      hosts:
+        postgres-staging:
+          ansible_host: 192.168.100.26

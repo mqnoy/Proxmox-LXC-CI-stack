@@ -85,3 +85,18 @@ proxmox_lxc_containers:
       net0: name=eth0,bridge=vmbr0,ip=192.168.100.25/24,gw=192.168.100.1
     ssh_public_keys: "{{ proxmox_ssh_public_key }}"
     service_group: mailpit_ci
+
+  - vmid: 206
+    hostname: postgres-staging
+    ostemplate: local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst
+    storage: local-lvm
+    disk_size: 16
+    cores: 2
+    memory: 2048
+    swap: 512
+    unprivileged: true
+    password: "{{ vault_lxc_password }}"
+    netif:
+      net0: name=eth0,bridge=vmbr0,ip=192.168.100.26/24,gw=192.168.100.1
+    ssh_public_keys: "{{ proxmox_ssh_public_key }}"
+    service_group: postgres_staging

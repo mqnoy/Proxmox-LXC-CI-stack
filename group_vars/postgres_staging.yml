@@ -1,0 +1,9 @@
+---
+postgres_version: "17"
+postgres_port: 5432
+postgres_listen_address: "127.0.0.1,192.168.100.26"
+postgres_allowed_network: "192.168.100.0/24"
+
+postgres_database: "{{ staging_postgres_database | default('staging_database') }}"
+postgres_user: "{{ staging_postgres_user | default('staging_user') }}"
+postgres_password: "{{ staging_postgres_password | default(ci_postgres_password) }}"
