@@ -1,0 +1,9 @@
+---
+postgres_version: "17"
+postgres_port: 5432
+postgres_listen_address: "127.0.0.1,{{ ansible_host | default('localhost') }}"
+postgres_allowed_network: "192.168.100.0/24"
+
+postgres_database: "app_database"
+postgres_user: "app_user"
+postgres_password: ""

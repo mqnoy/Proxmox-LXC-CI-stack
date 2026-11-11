@@ -9,7 +9,7 @@
   hosts: postgres_ci
   become: true
   roles:
-    - postgres_ci
+    - postgres
 
 - name: Configure Valkey CI service
   hosts: valkey_ci
