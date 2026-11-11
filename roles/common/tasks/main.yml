@@ -53,3 +53,44 @@
     name: systemd-timesyncd
     enabled: true
     state: started
+
+- name: Ensure systemd-logind drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/systemd-logind.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure systemd-logind sandboxing override for unprivileged LXC
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/systemd-logind.service.d/lxc.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Service]
+      ProtectSystem=no
+      ProtectHome=no
+      ProtectControlGroups=no
+      ProtectKernelModules=no
+      ProtectKernelLogs=no
+      ProtectClock=no
+      PrivateTmp=no
+  notify: Restart systemd-logind
+
+- name: Configure SSH UseDNS no
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/disable-dns.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: "UseDNS no\n"
+  notify: Restart ssh
+
+- name: Ensure network interface MTU is 1420 in /etc/network/interfaces
+  ansible.builtin.lineinfile:
+    path: /etc/network/interfaces
+    regexp: '^\s*mtu\s+'
+    insertafter: '^\s*gateway\s+'
+    line: "\tmtu 1420"
