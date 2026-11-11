@@ -17,4 +17,5 @@ all:
           ansible_host: 192.168.100.23
         gitlab-runner-build-01:
           ansible_host: 192.168.100.24
-          
+        mailpit-ci:
+          ansible_host: 192.168.100.25
