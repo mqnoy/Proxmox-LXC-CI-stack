@@ -107,6 +107,40 @@
     PLAYWRIGHT_BROWSERS_PATH: "{{ playwright_browsers_path }}"
     PATH: "/usr/local/bin:{{ ansible_facts['env']['PATH'] }}"
 
+- name: Check if Google Chrome binary is installed
+  ansible.builtin.stat:
+    path: "{{ google_chrome_binary_path | default('/opt/google/chrome/chrome') }}"
+  register: google_chrome_check
+
+- name: Download Google Chrome Debian package
+  ansible.builtin.get_url:
+    url: "{{ google_chrome_deb_url | default('https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb') }}"
+    dest: /tmp/google-chrome-stable_current_amd64.deb
+    mode: "0644"
+  when: not google_chrome_check.stat.exists
+
+- name: Install Google Chrome package
+  ansible.builtin.apt:
+    deb: /tmp/google-chrome-stable_current_amd64.deb
+    state: present
+  when: not google_chrome_check.stat.exists
+
+- name: Clean up Google Chrome installer package
+  ansible.builtin.file:
+    path: /tmp/google-chrome-stable_current_amd64.deb
+    state: absent
+  when: not google_chrome_check.stat.exists
+
+- name: Verify Google Chrome installation
+  ansible.builtin.command:
+    cmd: "google-chrome --version"
+  register: google_chrome_version_result
+  changed_when: false
+
+- name: Display Google Chrome version
+  ansible.builtin.debug:
+    var: google_chrome_version_result.stdout
+
 - name: Create Chromium verification script using @playwright/test
   ansible.builtin.copy:
     dest: "{{ gitlab_runner_user_home }}/verify-chromium.cjs"

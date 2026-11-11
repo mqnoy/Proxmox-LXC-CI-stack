@@ -41,6 +41,8 @@ pnpm_version: "latest"
 playwright_version: "1.64.1"
 playwright_chromium_version: "156.0.8078.4"
 playwright_browsers_path: "{{ gitlab_runner_user_home }}/.cache/ms-playwright"
+google_chrome_deb_url: "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+google_chrome_binary_path: "/opt/google/chrome/chrome"
 playwright_dependencies:
   - at-spi2-common
   - fontconfig
