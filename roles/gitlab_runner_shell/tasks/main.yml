@@ -50,6 +50,21 @@
     state: present
     update_cache: true
 
+
+- name: Download and install kubectl binary
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/v1.32.2/bin/linux/amd64/kubectl"
+    dest: /usr/local/bin/kubectl
+    mode: "0755"
+    owner: root
+    group: root
+- name: Download and install kubectl-argo-rollouts binary
+  ansible.builtin.get_url:
+    url: "https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64"
+    dest: /usr/local/bin/kubectl-argo-rollouts
+    mode: "0755"
+    owner: root
+    group: root
 - name: Validate GitLab Runner authentication token
   ansible.builtin.assert:
     that:
