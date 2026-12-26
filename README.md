@@ -2,7 +2,7 @@
 
 Ansible automation for provisioning, configuring, and managing a CI infrastructure on Proxmox VE using Debian 12 LXC containers.
 
-The project separates infrastructure provisioning from guest configuration and uses dedicated LXC containers for PostgreSQL, Valkey, Mailpit (SMTP/email testing), GitLab Runner, and container image builds.
+The project separates infrastructure provisioning from guest configuration and uses dedicated LXC containers for PostgreSQL, Valkey, Mailpit (SMTP/email testing), GitLab Runner, GitHub Actions Runner, and container image builds.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ The project separates infrastructure provisioning from guest configuration and u
 
 ## 1. Architecture Overview
 
-The infrastructure consists of six Debian 12 LXC containers:
+The infrastructure consists of seven Debian 12 LXC containers:
 
 | Container | Hostname | IP Address | Purpose |
 |---|---|---|---|
@@ -37,6 +37,7 @@ The infrastructure consists of six Debian 12 LXC containers:
 | GitLab Runner | `gitlab-runner-shell-01` | `192.168.100.23` | GitLab Runner using Shell executor |
 | Build Runner | `gitlab-runner-build-01` | `192.168.100.24` | Container image builds using rootless Buildah/Podman |
 | Mailpit CI | `mailpit-ci` | `192.168.100.25` | CI email testing and fake SMTP service |
+| GitHub Runner | `github-runner-01` | `192.168.100.27` | GitHub Actions Runner with ARM64 builds, GHCR push, and OCI deployment |
 ### Architecture Diagram
 
 ```text
@@ -66,16 +67,15 @@ The infrastructure consists of six Debian 12 LXC containers:
 └────────────────┘       └────────────────┘       └────────────────┘
        │                                                     │
        └──────────────────────────┬──────────────────────────┘
-                                  │
-              ┌───────────────────┴───────────────────┐
-              │                                       │
-              ▼                                       ▼
-     ┌────────────────────────┐      ┌────────────────────────┐
-     │ gitlab-runner-shell-01 │      │ gitlab-runner-build-01 │
-     │ 192.168.100.23         │      │ 192.168.100.24         │
-     │                        │      │                        │
-     │ GitLab Shell Runner    │      │ Buildah / Podman       │
-     └────────────────────────┘      └────────────────────────┘
+              ┌───────────────────┼───────────────────┐
+              │                   │                   │
+              ▼                   ▼                   ▼
+     ┌────────────────────────┐      ┌────────────────────────┐      ┌────────────────────────┐
+     │ gitlab-runner-shell-01 │      │ gitlab-runner-build-01 │      │   github-runner-01     │
+     │ 192.168.100.23         │      │ 192.168.100.24         │      │   192.168.100.27       │
+     │                        │      │                        │      │                        │
+     │ GitLab Shell Runner    │      │ Buildah / Podman       │      │ Docker / QEMU / OCI    │
+     └────────────────────────┘      └────────────────────────┘      └────────────────────────┘
 ```
 
 ### Design Principles
@@ -114,7 +114,8 @@ The infrastructure consists of six Debian 12 LXC containers:
 | gitlab-runner-shell-01 | 203 | 2 | 2048 MB | 512 MB | 16 GB |
 | gitlab-runner-build-01 | 204 | 2 | 4096 MB | 1024 MB | 32 GB |
 | mailpit-ci | 205 | 1 | 512 MB | 512 MB | 8 GB |
-All containers use unprivileged LXC configuration. The build runner additionally enables nesting where required.
+| github-runner-01 | 207 | 2 | 4096 MB | 1024 MB | 32 GB |
+All containers use unprivileged LXC configuration. The build runner and GitHub runner additionally enable `nesting=1`.
 
 ## 3. Tested Environment
 
@@ -158,6 +159,9 @@ The project and Ansible runtime Python interpreters are separate.
 │
 ├── example/
 │   ├── .gitlab-ci.yml
+│   ├── .github/
+│   │   └── workflows/
+│   │       └── ci-cd.yml
 │   ├── Dockerfile
 │   ├── go.mod
 │   ├── REPORT.md
@@ -215,16 +219,24 @@ The project and Ansible runtime Python interpreters are separate.
     │   └── handlers/
     │       └── main.yml
     │
-    └── mailpit_ci/
+    ├── mailpit_ci/
+    │   ├── defaults/
+    │   │   └── main.yml
+    │   ├── tasks/
+    │   │   └── main.yml
+    │   ├── handlers/
+    │   │   └── main.yml
+    │   └── templates/
+    │       ├── mailpit.env.j2
+    │       └── mailpit.service.j2
+    │
+    └── github_runner/
         ├── defaults/
         │   └── main.yml
         ├── tasks/
         │   └── main.yml
-        ├── handlers/
-        │   └── main.yml
-        └── templates/
-            ├── mailpit.env.j2
-            └── mailpit.service.j2
+        └── handlers/
+            └── main.yml
 ```
 
 **Local files excluded from Git:**
@@ -264,6 +276,7 @@ It performs:
 4. GitLab Shell Runner installation and registration via modern `glrt-...` tokens, including CI test client tools (`postgresql-client`, `redis-tools`).
 5. Rootless Buildah/Podman installation and configuration under a dedicated `imagebuilder` user (subuid/subgid mapping, `cgroupfs` manager), with a dedicated GitLab Build Runner service.
 6. Mailpit 1.27.4 installation via official binary release, hardened systemd service, private network binding, and HTTP UI / SMTP authentication.
+7. GitHub Actions self-hosted runner installation and registration (`github-runner-01`), provisioned with Docker CE, Buildx, QEMU/binfmt ARM64 emulation, SSH client for remote OCI rollouts, and optional OCI CLI/`kubectl`.
 
 ### Destruction
 
@@ -384,6 +397,17 @@ Installs Mailpit 1.27.4 as a lightweight email and fake SMTP testing service for
 - Configures a hardened systemd service (`NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, `ReadWritePaths=/var/lib/mailpit`).
 - Binds SMTP on port `1025` and HTTP Web UI on port `8025`.
 - Validates service availability post-deployment via authenticated HTTP endpoint check.
+
+### github_runner
+
+Provisions a GitHub Actions self-hosted runner capable of multi-arch ARM64 builds, pushing to GHCR, and deploying to Oracle Cloud Infrastructure (OCI):
+
+- Installs Docker CE (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`) with LXC-compatible container configuration.
+- Installs QEMU ARM64 user-mode emulation (`qemu-user-static`) and `binfmt-support` for executing and building `linux/arm64` images on x86_64 (for unprivileged Proxmox LXC, `binfmt-support` is skipped inside the container and the Proxmox host `/etc/pve/lxc/<vmid>.conf` requires `lxc.mount.entry: /proc/sys/fs/binfmt_misc proc/sys/fs/binfmt_misc none bind,create=dir 0 0` with `qemu-user-static` on the host).
+- Installs `openssh-client` for SSH-based OCI Docker Compose rollouts, with optional OCI CLI (`oci`) and `kubectl` toggles (`github_runner_enable_oci_cli`, `github_runner_enable_kubectl`, disabled by default).
+- Downloads, configures, and registers the official `actions-runner` under a dedicated `runner` user (with `docker` group membership and runner labels `self-hosted,linux,x64,arm64-builder,docker,oci`) using a systemd service (`actions.runner`).
+- Validates `github_runner_url` and `vault_github_runner_token` with `no_log: true` secret masking.
+- Supports multiple runner instances (one per repository or organization) on the same container via `github_runner_instances`. See [docs/github-runners.md](docs/github-runners.md) for how to add a repository.
 ## 8. Configuration Files
 
 ### inventory.yml
@@ -396,7 +420,7 @@ Create it from the example:
 cp inventory.example.yml inventory.yml
 ```
 
-The inventory should contain the container hosts and their corresponding groups (`postgres_ci`, `postgres_staging`, `valkey_ci`, `gitlab_runner_shell`, `gitlab_build_runner`, `mailpit_ci`).
+The inventory should contain the container hosts and their corresponding groups (`postgres_ci`, `postgres_staging`, `valkey_ci`, `gitlab_runner_shell`, `gitlab_build_runner`, `mailpit_ci`, `github_runner`).
 
 ### group_vars/proxmox.yml
 
@@ -444,6 +468,9 @@ vault_mailpit_ui_password: "YOUR_PASS"
 
 vault_mailpit_smtp_username: mailpit-smtp
 vault_mailpit_smtp_password: "YOUR_PASS"
+
+github_runner_url: "https://github.com/OWNER/REPO"
+vault_github_runner_token: "YOUR_TOKEN"
 ```
 
 The actual values must be encrypted with Ansible Vault.
@@ -458,8 +485,9 @@ The `example/` directory contains an end-to-end sample application and GitLab CI
    - Shell Runner basic diagnostics and PostgreSQL ping (`tag: shell`).
    - Full infrastructure connectivity and authentication tests verifying PostgreSQL (`psql` query) and Valkey (`redis-cli PING` returning `PONG`) over the internal network.
    - Mailpit connectivity and SMTP authentication test (`mailpit-connectivity` job) verifying email delivery over the internal network using Python `smtplib`.
-2. **`example/cmd/api/main.go` & `example/Dockerfile`**: A lightweight Go REST API (`/healthz`, `/hello`) built into a scratch container image using multi-stage builds.
-3. **`example/REPORT.md`**: Complete execution report and verification documentation of the infrastructure connectivity test pipeline run.
+2. **`example/.github/workflows/ci-cd.yml`**: GitHub Actions CI/CD pipeline targeting `[self-hosted, arm64-builder]`, covering QEMU + Docker Buildx ARM64 builds, GHCR (`ghcr.io`) push and manifest inspection, and SSH-triggered Docker Compose rollout on OCI Compute.
+3. **`example/cmd/api/main.go` & `example/Dockerfile`**: A lightweight Go REST API (`/healthz`, `/hello`) built into a scratch container image using multi-stage builds.
+4. **`example/REPORT.md`**: Complete execution report and verification documentation of the infrastructure connectivity test pipeline run.
 
 Example pipeline testing both runner tags (`shell` and `ci`) on `gitlab-runner-shell-01`:
 
@@ -693,6 +721,20 @@ ansible mailpit_ci -i inventory.yml -m shell \
   -a "curl -s -u mailpit-admin:YOUR_PASS http://192.168.100.25:8025/api/v1/info"
 ```
 
+### GitHub Runner
+
+```bash
+ansible github_runner -i inventory.yml -m shell \
+  -a "systemctl status actions.runner"
+```
+
+Verify Docker, QEMU ARM64 emulation, and SSH client:
+
+```bash
+ansible github_runner -i inventory.yml -m shell \
+  -a "docker info && qemu-aarch64-static --version && ssh -V"
+```
+
 The exact service names and verification commands should match the installed packages and role configuration.
 
 ## 14. Destroy the Infrastructure
@@ -706,7 +748,7 @@ Run specifying target VMIDs:
 ansible-playbook -i inventory.yml destroy.yml -e '{"destroy_vmids":[205]}' --ask-vault-pass
 
 # Destroy all managed CI containers
-ansible-playbook -i inventory.yml destroy.yml -e '{"destroy_vmids":[201, 202, 203, 204, 205]}' --ask-vault-pass
+ansible-playbook -i inventory.yml destroy.yml -e '{"destroy_vmids":[201, 202, 203, 204, 205, 206, 207]}' --ask-vault-pass
 ```
 Before execution:
 
