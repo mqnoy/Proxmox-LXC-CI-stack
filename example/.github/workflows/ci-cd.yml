@@ -1,0 +1,96 @@
+---
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/api
+
+jobs:
+  build-and-push:
+    name: Build & Push ARM64 Container Image
+    runs-on: [self-hosted, arm64-builder]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU for ARM64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: linux/arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ARM64 container image
+        run: |
+          docker buildx build \
+            --platform linux/arm64 \
+            -t ghcr.io/${{ github.repository }}/api:latest \
+            -t ghcr.io/${{ github.repository }}/api:${{ github.sha }} \
+            --push .
+
+      - name: Inspect image architecture
+        run: |
+          docker buildx imagetools inspect ghcr.io/${{ github.repository }}/api:latest
+
+  deploy-oci:
+    name: Deploy to Oracle Cloud Infrastructure (OCI) via SSH
+    needs: build-and-push
+    runs-on: [self-hosted, arm64-builder]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure SSH private key
+        env:
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${OCI_SSH_KEY:-}" ]; then
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            printf '%s\n' "${OCI_SSH_KEY}" > ~/.ssh/oci_deploy_key
+            chmod 600 ~/.ssh/oci_deploy_key
+          else
+            echo "OCI_SSH_KEY secret not set; skipping SSH key configuration."
+          fi
+
+      - name: Trigger remote Docker Compose rollout via SSH
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_SSH_USER: ${{ secrets.OCI_SSH_USER }}
+          OCI_SSH_PORT: ${{ secrets.OCI_SSH_PORT }}
+          OCI_DEPLOY_DIR: ${{ secrets.OCI_DEPLOY_DIR }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -f ~/.ssh/oci_deploy_key ] && [ -n "${OCI_HOST:-}" ]; then
+            ssh -i ~/.ssh/oci_deploy_key \
+              -o StrictHostKeyChecking=accept-new \
+              -p "${OCI_SSH_PORT:-22}" \
+              "${OCI_SSH_USER:-ubuntu}@${OCI_HOST}" \
+              "cd '${OCI_DEPLOY_DIR:-/home/ubuntu/apps/itssender}' && ./rollout.sh '${IMAGE_TAG}'"
+          else
+            echo "No OCI_HOST or OCI_SSH_KEY configured; dry-run complete."
+          fi
