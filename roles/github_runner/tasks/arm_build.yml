@@ -1,0 +1,59 @@
+---
+- name: Install QEMU user static and binfmt-support
+  ansible.builtin.apt:
+    name: "{{ github_runner_arm_packages }}"
+    state: present
+    update_cache: true
+
+- name: Ensure binfmt-support service is enabled and started
+  ansible.builtin.systemd:
+    name: binfmt-support
+    enabled: true
+    state: started
+  notify: Restart binfmt-support
+  when: ansible_facts['virtualization_type'] | default('') != 'lxc'
+
+- name: Verify QEMU ARM64 emulation binary exists
+  ansible.builtin.stat:
+    path: /usr/bin/qemu-aarch64-static
+  register: qemu_aarch64_static_stat
+  failed_when: not qemu_aarch64_static_stat.stat.exists
+
+- name: Check existing Docker buildx builders
+  become: true
+  become_user: "{{ github_runner_user }}"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - buildx
+      - ls
+  environment:
+    HOME: "{{ github_runner_user_home }}"
+  register: docker_buildx_ls
+  changed_when: false
+  failed_when: false
+  when: github_runner_enable_docker
+
+- name: Configure persistent multiarch buildx builder for Docker
+  become: true
+  become_user: "{{ github_runner_user }}"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - buildx
+      - create
+      - --name
+      - multiarch-builder
+      - --driver
+      - docker-container
+      - --bootstrap
+      - --use
+  environment:
+    HOME: "{{ github_runner_user_home }}"
+  register: docker_buildx_create
+  when:
+    - github_runner_enable_docker
+    - docker_buildx_ls.rc == 0
+    - "'multiarch-builder' not in docker_buildx_ls.stdout"
+  changed_when: docker_buildx_create.rc == 0
+  failed_when: false

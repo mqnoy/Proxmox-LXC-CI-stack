@@ -1,0 +1,13 @@
+---
+github_runner_version: "2.338.2"
+github_runner_user: runner
+github_runner_dir: /opt/actions-runner
+github_runner_work_dir: /opt/actions-runner/_work
+github_runner_name: github-runner-01
+github_runner_labels:
+  - self-hosted
+  - linux
+  - x64
+  - arm64-builder
+  - docker
+  - oci

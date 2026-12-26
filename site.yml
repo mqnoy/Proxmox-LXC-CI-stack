@@ -39,3 +39,9 @@
   become: true
   roles:
     - mailpit_ci
+
+- name: Configure GitHub Actions runner
+  hosts: github_runner
+  become: true
+  roles:
+    - github_runner

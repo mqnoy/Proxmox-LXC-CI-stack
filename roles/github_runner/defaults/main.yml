@@ -1,0 +1,71 @@
+---
+github_runner_version: "2.338.2"
+github_runner_user: runner
+github_runner_user_home: "/home/{{ github_runner_user }}"
+github_runner_dir: /opt/actions-runner
+github_runner_work_dir: "{{ github_runner_dir }}/_work"
+github_runner_url: "https://github.com/example/repo"
+github_runner_token: ""
+github_runner_name: "{{ inventory_hostname }}"
+github_runner_labels:
+  - self-hosted
+  - linux
+  - x64
+  - arm64-builder
+  - docker
+  - oci
+github_runner_instances:
+  - name: "{{ github_runner_name }}"
+    url: "{{ github_runner_url }}"
+    token: "{{ github_runner_token }}"
+    dir: "{{ github_runner_dir }}"
+    work_dir: "{{ github_runner_work_dir }}"
+    service_name: actions.runner
+    labels: "{{ github_runner_labels }}"
+github_runner_download_url: "https://github.com/actions/runner/releases/download/v{{ github_runner_version }}/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+
+github_runner_base_packages:
+  - git
+  - curl
+  - ca-certificates
+  - jq
+  - tar
+  - gzip
+  - gnupg
+  - lsb-release
+  - unzip
+  - rsync
+  - openssh-client
+  - pipx
+  - python3-pip
+  - python3-venv
+
+github_runner_arm_packages:
+  - qemu-user-static
+  - binfmt-support
+
+github_runner_docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+github_runner_podman_packages:
+  - buildah
+  - podman
+  - fuse-overlayfs
+  - uidmap
+  - slirp4netns
+
+github_runner_enable_docker: true
+github_runner_enable_podman: true
+github_runner_enable_arm_emulation: true
+github_runner_enable_oci_cli: false
+github_runner_enable_kubectl: false
+
+kubectl_version: "v1.32.2"
+kubectl_binary_url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl"
+
+pipx_home: /opt/pipx
+pipx_bin_dir: /usr/local/bin

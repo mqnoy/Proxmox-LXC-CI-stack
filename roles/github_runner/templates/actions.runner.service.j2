@@ -1,0 +1,17 @@
+[Unit]
+Description=GitHub Actions Runner ({{ runner_instance.name | default(github_runner_name) }})
+After=network.target
+ConditionPathExists={{ runner_instance.dir | default(github_runner_dir) }}/.runner
+
+[Service]
+ExecStart={{ runner_instance.dir | default(github_runner_dir) }}/run.sh
+User={{ github_runner_user }}
+WorkingDirectory={{ runner_instance.dir | default(github_runner_dir) }}
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

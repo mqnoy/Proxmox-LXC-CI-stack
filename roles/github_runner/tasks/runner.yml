@@ -1,0 +1,7 @@
+---
+- name: Provision GitHub Actions runner instances
+  ansible.builtin.include_tasks: runner_instance.yml
+  loop: "{{ github_runner_instances }}"
+  loop_control:
+    loop_var: runner_instance
+    label: "{{ runner_instance.name }}"

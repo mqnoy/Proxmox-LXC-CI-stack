@@ -1,0 +1,99 @@
+---
+- name: Require registration tokens for every configured runner
+  ansible.builtin.assert:
+    that:
+      - item.token | default('') | length > 0
+    fail_msg: >-
+      A GitHub runner registration token is missing for {{ item.name }}.
+      Add a fresh repository registration token to the matching encrypted
+      Ansible Vault variable before running this play.
+  loop: "{{ github_runner_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Install GitHub runner base packages
+  ansible.builtin.apt:
+    name: "{{ github_runner_base_packages }}"
+    state: present
+    update_cache: true
+
+- name: Ensure GitHub runner group exists
+  ansible.builtin.group:
+    name: "{{ github_runner_user }}"
+    system: true
+    state: present
+
+- name: Ensure GitHub runner user exists
+  ansible.builtin.user:
+    name: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    home: "{{ github_runner_user_home }}"
+    shell: /bin/bash
+    system: true
+    create_home: true
+    state: present
+
+- name: Configure non-interactive Bash logout for runner user
+  ansible.builtin.copy:
+    dest: "{{ github_runner_user_home }}/.bash_logout"
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    mode: "0644"
+    content: |
+      # Managed by Ansible.
+      # Do not run clear_console in non-interactive shells.
+
+- name: Include Docker setup tasks
+  ansible.builtin.include_tasks: docker.yml
+  when: github_runner_enable_docker
+
+- name: Install Podman and Buildah packages
+  ansible.builtin.apt:
+    name: "{{ github_runner_podman_packages }}"
+    state: present
+  when: github_runner_enable_podman
+
+- name: Configure Podman cgroupfs manager for LXC
+  ansible.builtin.copy:
+    dest: /etc/containers/containers.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [engine]
+      cgroup_manager = "cgroupfs"
+  when: github_runner_enable_podman
+
+- name: Configure subordinate UID range for runner user
+  ansible.builtin.lineinfile:
+    path: /etc/subuid
+    regexp: "^{{ github_runner_user }}:"
+    line: "{{ github_runner_user }}:10000:50000"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: github_runner_enable_podman
+
+- name: Configure subordinate GID range for runner user
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    regexp: "^{{ github_runner_user }}:"
+    line: "{{ github_runner_user }}:10000:50000"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: github_runner_enable_podman
+
+- name: Include ARM64 emulation and Buildx tasks
+  ansible.builtin.include_tasks: arm_build.yml
+  when: github_runner_enable_arm_emulation
+
+- name: Include OCI CLI and kubectl tasks
+  ansible.builtin.include_tasks: oci.yml
+  when: github_runner_enable_oci_cli or github_runner_enable_kubectl
+
+- name: Include GitHub Actions runner tasks
+  ansible.builtin.include_tasks: runner.yml

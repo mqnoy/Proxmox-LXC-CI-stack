@@ -1,0 +1,27 @@
+---
+github_runner_url: "https://github.com/mqnoy/itssender"
+github_runner_token: "{{ vault_github_runner_token | default('') }}"
+
+github_runner_instances:
+  - name: "{{ github_runner_name }}"
+    url: "{{ github_runner_url }}"
+    token: "{{ github_runner_token }}"
+    dir: "{{ github_runner_dir }}"
+    work_dir: "{{ github_runner_work_dir }}"
+    service_name: actions.runner
+    labels: "{{ github_runner_labels }}"
+
+  - name: "{{ github_runner_name }}-cuevorn-flow-backend"
+    url: "https://github.com/mqnoy/cuevorn-flows-backend"
+    token: "{{ vault_github_runner_token_cuevorn_flow_backend | default('') }}"
+    dir: /opt/actions-runner-cuevorn-flow-backend
+    work_dir: /opt/actions-runner-cuevorn-flow-backend/_work
+    service_name: actions.runner-cuevorn-flow-backend
+    labels:
+      - self-hosted
+      - linux
+      - x64
+      - arm64-builder
+      - docker
+      - oci
+      - cuevorn-flow-backend

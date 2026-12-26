@@ -1,0 +1,106 @@
+---
+- name: Ensure GitHub Actions runner directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    mode: "0755"
+  loop:
+    - "{{ runner_instance.dir }}"
+    - "{{ runner_instance.work_dir }}"
+
+- name: Check installed GitHub Actions runner version
+  ansible.builtin.stat:
+    path: "{{ runner_instance.dir }}/.version_{{ github_runner_version }}"
+  register: github_runner_version_file
+
+- name: Download GitHub Actions runner archive
+  ansible.builtin.get_url:
+    url: "{{ github_runner_download_url }}"
+    dest: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+    mode: "0644"
+    timeout: 120
+  when: not github_runner_version_file.stat.exists
+
+- name: Extract GitHub Actions runner archive
+  ansible.builtin.unarchive:
+    src: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+    dest: "{{ runner_instance.dir }}"
+    remote_src: true
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    mode: "0755"
+  when: not github_runner_version_file.stat.exists
+
+- name: Run GitHub Actions runner dependency installation script
+  ansible.builtin.command:
+    argv:
+      - "{{ runner_instance.dir }}/bin/installdependencies.sh"
+  register: installdependencies_output
+  changed_when: false
+  when: not github_runner_version_file.stat.exists
+
+- name: Mark installed runner version
+  ansible.builtin.file:
+    path: "{{ runner_instance.dir }}/.version_{{ github_runner_version }}"
+    state: touch
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    mode: "0644"
+  when: not github_runner_version_file.stat.exists
+
+- name: Check if runner is already configured
+  ansible.builtin.stat:
+    path: "{{ runner_instance.dir }}/.runner"
+  register: github_runner_config
+
+- name: Register GitHub Actions runner
+  become: true
+  become_user: "{{ github_runner_user }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ runner_instance.dir }}/config.sh"
+      - --url
+      - "{{ runner_instance.url }}"
+      - --token
+      - "{{ runner_instance.token }}"
+      - --name
+      - "{{ runner_instance.name }}"
+      - --labels
+      - "{{ runner_instance.labels | join(',') }}"
+      - --work
+      - "{{ runner_instance.work_dir }}"
+      - --unattended
+      - --replace
+  args:
+    chdir: "{{ runner_instance.dir }}"
+  environment:
+    HOME: "{{ github_runner_user_home }}"
+  no_log: true
+  when:
+    - not github_runner_config.stat.exists
+    - runner_instance.token is defined
+    - runner_instance.token | length > 0
+
+- name: Template GitHub Actions runner systemd service
+  ansible.builtin.template:
+    src: actions.runner.service.j2
+    dest: "/etc/systemd/system/{{ runner_instance.service_name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: github_runner_service_unit
+
+- name: Re-check runner configuration status for service management
+  ansible.builtin.stat:
+    path: "{{ runner_instance.dir }}/.runner"
+  register: github_runner_config_final
+
+- name: Ensure GitHub Actions runner service is enabled and running
+  ansible.builtin.systemd:
+    name: "{{ runner_instance.service_name }}"
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if github_runner_service_unit.changed else 'started' }}"
+  when: github_runner_config_final.stat.exists
