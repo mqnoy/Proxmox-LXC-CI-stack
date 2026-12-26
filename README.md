@@ -27,12 +27,13 @@ The project separates infrastructure provisioning from guest configuration and u
 
 ## 1. Architecture Overview
 
-The infrastructure consists of seven Debian 12 LXC containers:
+The infrastructure consists of eight Debian 12 LXC containers:
 
 | Container | Hostname | IP Address | Purpose |
 |---|---|---|---|
-| PostgreSQL CI | `postgres-ci` | `192.168.100.21` | CI database service |
-| PostgreSQL Staging | `postgres-staging` | `192.168.100.26` | Staging database service |
+| PostgreSQL CI | `postgres-ci` | `192.168.100.21` | CI database service (PostgreSQL 17) |
+| PostgreSQL Staging | `postgres-staging` | `192.168.100.26` | Staging database service (PostgreSQL 17) |
+| PostgreSQL 19 | `postgres-19` | `192.168.100.28` | PostgreSQL 19 database service |
 | Valkey CI | `valkey-ci` | `192.168.100.22` | CI cache and in-memory data store |
 | GitLab Runner | `gitlab-runner-shell-01` | `192.168.100.23` | GitLab Runner using Shell executor |
 | Build Runner | `gitlab-runner-build-01` | `192.168.100.24` | Container image builds using rootless Buildah/Podman |
@@ -110,6 +111,7 @@ The infrastructure consists of seven Debian 12 LXC containers:
 |---|---:|---:|---:|---:|---:|
 | postgres-ci | 201 | 2 | 2048 MB | 512 MB | 16 GB |
 | postgres-staging | 206 | 2 | 2048 MB | 512 MB | 16 GB |
+| postgres-19 | 208 | 2 | 2048 MB | 512 MB | 16 GB |
 | valkey-ci | 202 | 1 | 1024 MB | 512 MB | 8 GB |
 | gitlab-runner-shell-01 | 203 | 2 | 2048 MB | 512 MB | 16 GB |
 | gitlab-runner-build-01 | 204 | 2 | 4096 MB | 1024 MB | 32 GB |
@@ -358,7 +360,7 @@ Responsibilities:
 
 ### postgres
 
-Installs PostgreSQL 17 from the official PostgreSQL APT repository (PGDG), configures listener and `pg_hba.conf` network permissions with SCRAM-SHA-256 authentication, installs `python3-psycopg2`, and manages databases, users, and privileges for both CI (`postgres_ci`) and staging (`postgres_staging`) environments.
+Installs PostgreSQL (version controlled by `postgres_version`, e.g. `17` for `postgres_ci`/`postgres_staging` and `19` for `postgres_19`) from the official PostgreSQL APT repository (PGDG), configures listener and `pg_hba.conf` network permissions with SCRAM-SHA-256 authentication, installs `python3-psycopg2`, and manages databases, users, and privileges.
 
 ### valkey_ci
 
@@ -420,7 +422,7 @@ Create it from the example:
 cp inventory.example.yml inventory.yml
 ```
 
-The inventory should contain the container hosts and their corresponding groups (`postgres_ci`, `postgres_staging`, `valkey_ci`, `gitlab_runner_shell`, `gitlab_build_runner`, `mailpit_ci`, `github_runner`).
+The inventory should contain the container hosts and their corresponding groups (`postgres_ci`, `postgres_staging`, `postgres_19`, `valkey_ci`, `gitlab_runner_shell`, `gitlab_build_runner`, `mailpit_ci`, `github_runner`).
 
 ### group_vars/proxmox.yml
 

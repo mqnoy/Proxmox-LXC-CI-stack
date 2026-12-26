@@ -16,6 +16,12 @@
   become: true
   roles:
     - postgres
+
+- name: Configure PostgreSQL 19 service
+  hosts: postgres_19
+  become: true
+  roles:
+    - postgres
 - name: Configure Valkey CI service
   hosts: valkey_ci
   become: true
